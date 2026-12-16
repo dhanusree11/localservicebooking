@@ -1,7 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Booking, BookingStatus, DatabaseState, Provider, Review, ServiceCategory } from '../types.ts';
+import type {
+  AvailabilitySlot,
+  Booking,
+  BookingStatus,
+  DatabaseState,
+  Provider,
+  Review,
+  ServiceCategory,
+  UserRecord,
+} from '../types.ts';
 import { buildProfessionalSeedData } from '../scripts/seedProfessionalData.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -16,12 +25,16 @@ function ensureLoaded(): DatabaseState {
     try {
       const raw = fs.readFileSync(DB_PATH, 'utf-8');
       memoryCache = JSON.parse(raw) as DatabaseState;
+      if (!Array.isArray(memoryCache.users)) {
+        memoryCache.users = [];
+      }
       return memoryCache;
     } catch {
       // Fallback to fresh seed if db.json is malformed
     }
   }
   const fresh = buildProfessionalSeedData() as unknown as DatabaseState;
+  fresh.users = [];
   persist(fresh);
   return fresh;
 }
@@ -117,8 +130,62 @@ export const db = {
     return review;
   },
 
+  getUserByEmail(email: string): UserRecord | undefined {
+    const state = ensureLoaded();
+    return (state.users || []).find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+  },
+
+  getUserById(id: string): UserRecord | undefined {
+    const state = ensureLoaded();
+    return (state.users || []).find((u) => u.id === id);
+  },
+
+  createUser(user: UserRecord): UserRecord {
+    const state = ensureLoaded();
+    state.users = state.users || [];
+    state.users.push(user);
+    persist(state);
+    return user;
+  },
+
+  createProvider(provider: Provider): Provider {
+    const state = ensureLoaded();
+    state.providers.unshift(provider);
+    persist(state);
+    return provider;
+  },
+
+  updateProviderProfile(
+    providerId: string,
+    patch: Partial<
+      Pick<Provider, 'headline' | 'bio' | 'area' | 'hourlyRate' | 'baseVisitFee' | 'skills'>
+    > & { availabilitySlots?: AvailabilitySlot[] }
+  ): Provider | null {
+    const state = ensureLoaded();
+    const prov = state.providers.find((p) => p.id === providerId);
+    if (!prov) return null;
+    if (typeof patch.headline === 'string') prov.headline = patch.headline;
+    if (typeof patch.bio === 'string') prov.bio = patch.bio;
+    if (typeof patch.area === 'string') prov.area = patch.area;
+    if (typeof patch.hourlyRate === 'number' && Number.isFinite(patch.hourlyRate)) {
+      prov.hourlyRate = Math.max(25, Math.round(patch.hourlyRate));
+    }
+    if (typeof patch.baseVisitFee === 'number' && Number.isFinite(patch.baseVisitFee)) {
+      prov.baseVisitFee = Math.max(20, Math.round(patch.baseVisitFee));
+    }
+    if (Array.isArray(patch.skills)) {
+      prov.skills = patch.skills.slice(0, 8);
+    }
+    if (Array.isArray(patch.availabilitySlots)) {
+      prov.availabilitySlots = patch.availabilitySlots;
+    }
+    persist(state);
+    return prov;
+  },
+
   resetSeed(): DatabaseState {
     const fresh = buildProfessionalSeedData() as unknown as DatabaseState;
+    fresh.users = [];
     persist(fresh);
     return fresh;
   },

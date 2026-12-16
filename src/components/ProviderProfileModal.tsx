@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import type {
+  AuthUser,
   Provider,
   RecommendedProvider,
   Review,
@@ -19,14 +20,18 @@ import { Button, useToast } from './ui/DesignSystem';
 
 interface ProviderProfileModalProps {
   provider: RecommendedProvider | null;
+  user: AuthUser | null;
   onClose: () => void;
   onBookProvider: (provider: Provider, slot?: { dateISO: string; timeWindow: string }) => void;
+  onRequireLogin: () => void;
 }
 
 export function ProviderProfileModal({
   provider,
+  user,
   onClose,
   onBookProvider,
+  onRequireLogin,
 }: ProviderProfileModalProps) {
   const { pushToast } = useToast();
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -81,6 +86,16 @@ export function ProviderProfileModal({
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user || user.role !== 'customer') {
+      pushToast({
+        tone: 'info',
+        title: 'Customer sign-in required',
+        description: 'Please sign in as a Customer to post a verified review.',
+      });
+      onClose();
+      onRequireLogin();
+      return;
+    }
     if (comment.trim().length < 8) {
       pushToast({
         tone: 'error',
@@ -93,7 +108,7 @@ export function ProviderProfileModal({
     try {
       const { review } = await api.createReview({
         providerId: provider.id,
-        customerName: 'Alex Rivera',
+        customerName: user.name,
         rating,
         serviceTitle: serviceTitle.trim() || provider.categoryName,
         comment: comment.trim(),

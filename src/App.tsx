@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { MessageSquare, SearchX, Sparkles } from 'lucide-react';
 import { AIConciergeDrawer } from './components/AIConciergeDrawer';
+import { LoginPage, RegisterPage } from './components/AuthPages';
 import { BookingModal, type BookingDraft } from './components/BookingModal';
 import { HomeownerBookingsView, ProviderHubView } from './components/Dashboards';
 import { HeroDiscovery } from './components/HeroDiscovery';
-import { Navbar, type ActiveView } from './components/Navbar';
+import { Navbar, type ActiveRoute } from './components/Navbar';
 import { ProviderCard } from './components/ProviderCard';
 import { ProviderProfileModal } from './components/ProviderProfileModal';
 import { ServiceCatalog } from './components/ServiceCatalog';
@@ -14,8 +15,10 @@ import {
   ToastProvider,
   useToast,
 } from './components/ui/DesignSystem';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { api } from './services/api';
 import type {
+  AuthUser,
   Booking,
   BookingStatus,
   ConciergeAutoFill,
@@ -25,10 +28,21 @@ import type {
   SortMode,
 } from './types';
 
+function normalizeRoute(pathname: string): ActiveRoute {
+  if (pathname === '/login') return '/login';
+  if (pathname === '/register') return '/register';
+  if (pathname === '/bookings') return '/bookings';
+  if (pathname === '/provider') return '/provider';
+  return '/';
+}
+
 function MarketplaceContent() {
   const { pushToast } = useToast();
+  const { user, isAuthenticated, logout } = useAuth();
 
-  const [activeView, setActiveView] = useState<ActiveView>('marketplace');
+  const [currentRoute, setCurrentRoute] = useState<ActiveRoute>(() =>
+    normalizeRoute(window.location.pathname)
+  );
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [providers, setProviders] = useState<RecommendedProvider[]>([]);
   const [allProviders, setAllProviders] = useState<Provider[]>([]);
@@ -40,7 +54,7 @@ function MarketplaceContent() {
   const [sortMode, setSortMode] = useState<SortMode>('recommended');
 
   const [loadingProviders, setLoadingProviders] = useState<boolean>(true);
-  const [loadingBookings, setLoadingBookings] = useState<boolean>(true);
+  const [loadingBookings, setLoadingBookings] = useState<boolean>(false);
 
   const [profileProvider, setProfileProvider] = useState<RecommendedProvider | null>(null);
   const [bookingDraft, setBookingDraft] = useState<BookingDraft | null>(null);
@@ -49,7 +63,79 @@ function MarketplaceContent() {
   const [conciergeTab, setConciergeTab] = useState<'chat' | 'diagnose'>('chat');
   const [conciergePrompt, setConciergePrompt] = useState<string | undefined>(undefined);
 
-  // Initial load: categories, full provider roster, and bookings
+  const navigateTo = useCallback((route: ActiveRoute, sectionId?: string, replace = false) => {
+    if (window.location.pathname !== route) {
+      if (replace) {
+        window.history.replaceState({}, '', route);
+      } else {
+        window.history.pushState({}, '', route);
+      }
+    }
+    setCurrentRoute(route);
+    if (sectionId) {
+      setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  // Sync browser back/forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      setCurrentRoute(normalizeRoute(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Strict Role & Auth Route Guards
+  useEffect(() => {
+    if (!user) {
+      if (currentRoute === '/bookings' || currentRoute === '/provider') {
+        pushToast({
+          tone: 'info',
+          title: 'Sign in required',
+          description: 'Please sign in to access your dashboard.',
+        });
+        navigateTo('/login', undefined, true);
+      }
+      return;
+    }
+
+    if (user.role === 'provider') {
+      if (currentRoute !== '/provider') {
+        if (currentRoute === '/bookings') {
+          pushToast({
+            tone: 'info',
+            title: 'Provider account active',
+            description: 'Customer booking views are restricted to Customer accounts.',
+          });
+        }
+        setConciergeOpen(false);
+        setBookingDraft(null);
+        setProfileProvider(null);
+        navigateTo('/provider', undefined, true);
+      }
+      return;
+    }
+
+    if (user.role === 'customer') {
+      if (currentRoute === '/provider') {
+        pushToast({
+          tone: 'info',
+          title: 'Provider workspace restricted',
+          description: 'Only Service Provider accounts can access the Provider Hub.',
+        });
+        navigateTo('/', undefined, true);
+      } else if (currentRoute === '/login' || currentRoute === '/register') {
+        navigateTo('/', undefined, true);
+      }
+    }
+  }, [user, currentRoute, navigateTo, pushToast]);
+
+  // Initial public catalog load
   useEffect(() => {
     api
       .getCategories()
@@ -60,16 +146,36 @@ function MarketplaceContent() {
       .recommendProviders({ sort: 'recommended' })
       .then((res) => setAllProviders(res.providers))
       .catch(() => {});
-
-    api
-      .getBookings()
-      .then((res) => setBookings(res.bookings))
-      .catch(() => {})
-      .finally(() => setLoadingBookings(false));
   }, []);
 
-  // Reactive smart provider ranking fetch whenever category, area, query, or sortMode changes
+  // Load role-scoped bookings only when authenticated
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      setBookings([]);
+      setLoadingBookings(false);
+      return;
+    }
+    let active = true;
+    setLoadingBookings(true);
+    api
+      .getBookings()
+      .then((res) => {
+        if (active) setBookings(res.bookings);
+      })
+      .catch(() => {
+        if (active) setBookings([]);
+      })
+      .finally(() => {
+        if (active) setLoadingBookings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, user]);
+
+  // Reactive smart provider ranking fetch (skip for provider role)
   const fetchRecommended = useCallback(async () => {
+    if (user?.role === 'provider') return;
     setLoadingProviders(true);
     try {
       const res = await api.recommendProviders({
@@ -88,7 +194,7 @@ function MarketplaceContent() {
     } finally {
       setLoadingProviders(false);
     }
-  }, [selectedCategory, selectedArea, searchQuery, sortMode, pushToast]);
+  }, [selectedCategory, selectedArea, searchQuery, sortMode, user?.role, pushToast]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -97,27 +203,48 @@ function MarketplaceContent() {
     return () => clearTimeout(timer);
   }, [fetchRecommended]);
 
-  const handleNavigate = (view: ActiveView, sectionId?: string) => {
-    setActiveView(view);
-    if (view === 'marketplace' && sectionId) {
-      setTimeout(() => {
-        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
   const handleOpenConcierge = (tab: 'chat' | 'diagnose' = 'chat', prefillText?: string) => {
+    if (user?.role === 'provider') return;
     setConciergeTab(tab);
     setConciergePrompt(prefillText);
     setConciergeOpen(true);
+  };
+
+  const openBookingWithAuthCheck = (draft: BookingDraft) => {
+    if (!user) {
+      pushToast({
+        tone: 'info',
+        title: 'Customer sign-in required',
+        description: 'Please sign in or register as a Customer to book this specialist.',
+      });
+      navigateTo('/login');
+      return;
+    }
+    if (user.role !== 'customer') {
+      pushToast({
+        tone: 'error',
+        title: 'Customer account required',
+        description: 'Service Provider accounts cannot create customer bookings.',
+      });
+      return;
+    }
+    setBookingDraft(draft);
   };
 
   const handleAutoFillBooking = async (
     autoFill: ConciergeAutoFill,
     diagnosisSummary?: string
   ) => {
+    if (!user || user.role !== 'customer') {
+      pushToast({
+        tone: 'info',
+        title: 'Sign in as a Customer to book',
+        description: 'Create or sign in to a Customer account to confirm your booking.',
+      });
+      navigateTo('/login');
+      return;
+    }
+
     let targetProvider: Provider | undefined = allProviders.find(
       (p) => p.id === autoFill.recommendedProviderId
     );
@@ -170,23 +297,56 @@ function MarketplaceContent() {
     }
   };
 
-  const myBookingCount = bookings.filter(
-    (b) => b.customerEmail.toLowerCase() === 'alex.rivera@example.com'
-  ).length;
+  const handleAuthSuccess = (authedUser: AuthUser) => {
+    if (authedUser.role === 'provider') {
+      navigateTo('/provider', undefined, true);
+    } else {
+      navigateTo('/', undefined, true);
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    setBookings([]);
+    setBookingDraft(null);
+    setProfileProvider(null);
+    setConciergeOpen(false);
+    pushToast({ tone: 'info', title: 'Signed out', description: 'You have been logged out.' });
+    navigateTo('/login', undefined, true);
+  };
 
   const activeCategoryObj = categories.find((c) => c.slug === selectedCategory);
+  const isProvider = user?.role === 'provider';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Navbar
-        activeView={activeView}
-        onNavigate={handleNavigate}
+        currentRoute={currentRoute}
+        user={user}
+        onNavigate={navigateTo}
         onOpenConcierge={(tab) => handleOpenConcierge(tab || 'chat')}
-        bookingCount={myBookingCount}
+        onLogout={handleLogout}
+        bookingCount={bookings.length}
       />
 
       <main className="flex-1">
-        {activeView === 'marketplace' && (
+        {currentRoute === '/login' && !user && (
+          <LoginPage
+            onSuccess={handleAuthSuccess}
+            onGoRegister={() => navigateTo('/register')}
+          />
+        )}
+
+        {currentRoute === '/register' && !user && (
+          <RegisterPage
+            categories={categories}
+            onSuccess={handleAuthSuccess}
+            onGoLogin={() => navigateTo('/login')}
+          />
+        )}
+
+        {/* Customer / Public Marketplace View (Strictly blocked for Provider role) */}
+        {currentRoute === '/' && !isProvider && (
           <>
             <HeroDiscovery
               categories={categories}
@@ -318,7 +478,7 @@ function MarketplaceContent() {
                       provider={pro}
                       onViewProfile={setProfileProvider}
                       onBookNow={(p) =>
-                        setBookingDraft({
+                        openBookingWithAuthCheck({
                           provider: p,
                           area: selectedArea !== 'all' ? selectedArea : p.area,
                         })
@@ -331,25 +491,29 @@ function MarketplaceContent() {
           </>
         )}
 
-        {activeView === 'bookings' && (
+        {/* Customer Bookings View (Strictly Customer Role) */}
+        {currentRoute === '/bookings' && user?.role === 'customer' && (
           <HomeownerBookingsView
+            user={user}
             bookings={bookings}
             loading={loadingBookings}
             onUpdateStatus={handleUpdateBookingStatus}
-            onExploreServices={() => handleNavigate('marketplace', 'services-section')}
+            onExploreServices={() => navigateTo('/', 'services-section')}
           />
         )}
 
-        {activeView === 'provider-hub' && (
+        {/* Service Provider Workspace (Strictly Provider Role) */}
+        {currentRoute === '/provider' && user?.role === 'provider' && (
           <ProviderHubView
-            providers={allProviders}
+            user={user}
             bookings={bookings}
+            loading={loadingBookings}
             onUpdateStatus={handleUpdateBookingStatus}
           />
         )}
       </main>
 
-      {/* Clean Marketplace Footer */}
+      {/* Clean Role-Aware Footer */}
       <footer className="bg-white border-t border-slate-200 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-2">
@@ -358,34 +522,58 @@ function MarketplaceContent() {
             <span>Verified Local Home Services Marketplace</span>
           </div>
           <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => handleNavigate('marketplace', 'services-section')}
-              className="hover:text-slate-900 cursor-pointer"
-            >
-              Services
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('bookings')}
-              className="hover:text-slate-900 cursor-pointer"
-            >
-              My Bookings
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('provider-hub')}
-              className="hover:text-slate-900 cursor-pointer"
-            >
-              Provider Hub
-            </button>
+            {!isProvider && (
+              <button
+                type="button"
+                onClick={() => navigateTo('/', 'services-section')}
+                className="hover:text-slate-900 cursor-pointer"
+              >
+                Services
+              </button>
+            )}
+            {user?.role === 'customer' && (
+              <button
+                type="button"
+                onClick={() => navigateTo('/bookings')}
+                className="hover:text-slate-900 cursor-pointer"
+              >
+                My Bookings
+              </button>
+            )}
+            {isProvider && (
+              <button
+                type="button"
+                onClick={() => navigateTo('/provider')}
+                className="hover:text-slate-900 cursor-pointer"
+              >
+                Provider Workspace
+              </button>
+            )}
+            {!user && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/login')}
+                  className="hover:text-slate-900 cursor-pointer"
+                >
+                  Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/register')}
+                  className="hover:text-slate-900 cursor-pointer"
+                >
+                  Register
+                </button>
+              </>
+            )}
             <span>© 2026 Homewell Inc.</span>
           </div>
         </div>
       </footer>
 
-      {/* Floating Concierge Launcher */}
-      {!conciergeOpen && (
+      {/* Floating Concierge Launcher (Customer / Discovery Only) */}
+      {!isProvider && !conciergeOpen && (
         <button
           type="button"
           onClick={() => handleOpenConcierge('chat')}
@@ -396,37 +584,44 @@ function MarketplaceContent() {
         </button>
       )}
 
-      {/* Modals & Drawers */}
-      <ProviderProfileModal
-        provider={profileProvider}
-        onClose={() => setProfileProvider(null)}
-        onBookProvider={(pro, slot) => {
-          setProfileProvider(null);
-          setBookingDraft({
-            provider: pro,
-            scheduledDate: slot?.dateISO,
-            timeSlot: slot?.timeWindow,
-          });
-        }}
-      />
+      {/* Customer-Only Modals & Drawers */}
+      {!isProvider && (
+        <>
+          <ProviderProfileModal
+            provider={profileProvider}
+            user={user}
+            onClose={() => setProfileProvider(null)}
+            onRequireLogin={() => navigateTo('/login')}
+            onBookProvider={(pro, slot) => {
+              setProfileProvider(null);
+              openBookingWithAuthCheck({
+                provider: pro,
+                scheduledDate: slot?.dateISO,
+                timeSlot: slot?.timeWindow,
+              });
+            }}
+          />
 
-      <BookingModal
-        draft={bookingDraft}
-        categories={categories}
-        onClose={() => setBookingDraft(null)}
-        onBookingCreated={(created) => {
-          setBookings((prev) => [created, ...prev]);
-        }}
-      />
+          <BookingModal
+            draft={bookingDraft}
+            user={user}
+            categories={categories}
+            onClose={() => setBookingDraft(null)}
+            onBookingCreated={(created) => {
+              setBookings((prev) => [created, ...prev]);
+            }}
+          />
 
-      <AIConciergeDrawer
-        open={conciergeOpen}
-        initialTab={conciergeTab}
-        initialPrompt={conciergePrompt}
-        area={selectedArea}
-        onClose={() => setConciergeOpen(false)}
-        onAutoFillBooking={handleAutoFillBooking}
-      />
+          <AIConciergeDrawer
+            open={conciergeOpen}
+            initialTab={conciergeTab}
+            initialPrompt={conciergePrompt}
+            area={selectedArea}
+            onClose={() => setConciergeOpen(false)}
+            onAutoFillBooking={handleAutoFillBooking}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -434,7 +629,9 @@ function MarketplaceContent() {
 export default function App() {
   return (
     <ToastProvider>
-      <MarketplaceContent />
+      <AuthProvider>
+        <MarketplaceContent />
+      </AuthProvider>
     </ToastProvider>
   );
 }

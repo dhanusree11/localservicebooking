@@ -1,4 +1,6 @@
 import type {
+  AuthUser,
+  AvailabilitySlot,
   Booking,
   BookingStatus,
   ConciergeResponse,
@@ -10,13 +12,27 @@ import type {
   ServiceCategory,
   SortMode,
   UrgencyLevel,
+  UserRole,
   VisualDiagnosisResult,
 } from '../types';
 
+let inMemoryAuthToken: string | null = null;
+
+export function setApiAuthToken(token: string | null) {
+  inMemoryAuthToken = token;
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options?.headers as Record<string, string>) || {}),
+  };
+  if (inMemoryAuthToken) {
+    headers.Authorization = `Bearer ${inMemoryAuthToken}`;
+  }
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
     ...options,
+    headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -26,6 +42,51 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  register: (payload: {
+    name: string;
+    email: string;
+    phone: string;
+    area: string;
+    password: string;
+    role: UserRole;
+    categorySlug?: string;
+    headline?: string;
+    hourlyRate?: number;
+  }) =>
+    request<{ token: string; user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  login: (payload: { email: string; password: string }) =>
+    request<{ token: string; user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getMe: () => request<{ user: AuthUser }>('/api/auth/me'),
+
+  logout: () =>
+    request<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    }),
+
+  getMyProviderProfile: () => request<{ provider: Provider }>('/api/provider/me'),
+
+  updateMyProviderProfile: (payload: {
+    headline?: string;
+    bio?: string;
+    area?: string;
+    hourlyRate?: number;
+    baseVisitFee?: number;
+    skills?: string[];
+    availabilitySlots?: AvailabilitySlot[];
+  }) =>
+    request<{ provider: Provider }>('/api/provider/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
   getCategories: () => request<{ categories: ServiceCategory[] }>('/api/categories'),
 
   recommendProviders: (params: {

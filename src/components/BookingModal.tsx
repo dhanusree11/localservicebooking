@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import type {
+  AuthUser,
   Booking,
   PriceBreakdown,
   Provider,
@@ -32,6 +33,7 @@ export interface BookingDraft {
 
 interface BookingModalProps {
   draft: BookingDraft | null;
+  user: AuthUser | null;
   categories: ServiceCategory[];
   onClose: () => void;
   onBookingCreated: (booking: Booking) => void;
@@ -46,6 +48,7 @@ const TIME_SLOTS = [
 
 export function BookingModal({
   draft,
+  user,
   categories,
   onClose,
   onBookingCreated,
@@ -53,11 +56,11 @@ export function BookingModal({
   const { pushToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [customerName, setCustomerName] = useState('Alex Rivera');
-  const [customerEmail, setCustomerEmail] = useState('alex.rivera@example.com');
-  const [customerPhone, setCustomerPhone] = useState('(415) 555-0148');
-  const [address, setAddress] = useState('420 Pinecrest Ave, Apt 4B');
-  const [area, setArea] = useState('Downtown');
+  const [customerName, setCustomerName] = useState(user?.name || '');
+  const [customerEmail, setCustomerEmail] = useState(user?.email || '');
+  const [customerPhone, setCustomerPhone] = useState(user?.phone || '');
+  const [address, setAddress] = useState('');
+  const [area, setArea] = useState(user?.area || 'Downtown');
   const [serviceTitle, setServiceTitle] = useState('');
   const [scheduledDate, setScheduledDate] = useState('2026-12-17');
   const [timeSlot, setTimeSlot] = useState('10:30 AM - 12:30 PM');
@@ -77,7 +80,12 @@ export function BookingModal({
     setConfirmedBooking(null);
     setValidationError(null);
     setDiagnosis(null);
-    setArea(draft.area || draft.provider.area);
+    if (user) {
+      setCustomerName(user.name);
+      setCustomerEmail(user.email);
+      setCustomerPhone(user.phone || '');
+    }
+    setArea(draft.area || user?.area || draft.provider.area);
     const cat = categories.find((c) => c.slug === draft.provider.categorySlug);
     setServiceTitle(
       draft.serviceTitle || cat?.popularTasks[0] || draft.provider.skills[0] || draft.provider.categoryName
@@ -86,7 +94,7 @@ export function BookingModal({
     setTimeSlot(draft.timeSlot || '10:30 AM - 12:30 PM');
     setUrgency(draft.urgency || 'Standard');
     setNotes(draft.notes || '');
-  }, [draft, categories]);
+  }, [draft, categories, user]);
 
   useEffect(() => {
     if (!draft) return;

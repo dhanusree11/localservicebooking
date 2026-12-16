@@ -111,11 +111,29 @@ export interface Review {
   flaggedSpamPattern?: boolean;
 }
 
+export type UserRole = 'customer' | 'provider';
+
+export interface UserRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  area: string;
+  role: UserRole;
+  providerId?: string;
+  passwordHash: string;
+  passwordSalt: string;
+  createdAt: string;
+}
+
+export type PublicUser = Omit<UserRecord, 'passwordHash' | 'passwordSalt'>;
+
 export interface DatabaseState {
   categories: ServiceCategory[];
   providers: Provider[];
   bookings: Booking[];
   reviews: Review[];
+  users?: UserRecord[];
   seededAt: string;
 }
 

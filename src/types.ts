@@ -2,6 +2,18 @@ export type UrgencyLevel = 'Standard' | 'Priority' | 'Emergency';
 export type BookingStatus = 'Pending' | 'Confirmed' | 'In Progress' | 'Completed' | 'Cancelled';
 export type SeverityLevel = 'Low' | 'Medium' | 'High' | 'Emergency';
 export type SortMode = 'recommended' | 'rating' | 'price';
+export type UserRole = 'customer' | 'provider';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  area: string;
+  role: UserRole;
+  providerId?: string;
+  createdAt: string;
+}
 
 export interface ServiceCategory {
   id: string;

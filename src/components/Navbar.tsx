@@ -1,28 +1,36 @@
 import React, { useState } from 'react';
-import { Menu, Sparkles, X } from 'lucide-react';
+import { LogOut, Menu, Sparkles, X } from 'lucide-react';
+import type { AuthUser } from '../types';
 import { Button } from './ui/DesignSystem';
 
-export type ActiveView = 'marketplace' | 'bookings' | 'provider-hub';
+export type ActiveRoute = '/' | '/bookings' | '/provider' | '/login' | '/register';
 
 interface NavbarProps {
-  activeView: ActiveView;
-  onNavigate: (view: ActiveView, sectionId?: string) => void;
+  currentRoute: ActiveRoute;
+  user: AuthUser | null;
+  onNavigate: (route: ActiveRoute, sectionId?: string) => void;
   onOpenConcierge: (tab?: 'chat' | 'diagnose') => void;
+  onLogout: () => void;
   bookingCount: number;
 }
 
 export function Navbar({
-  activeView,
+  currentRoute,
+  user,
   onNavigate,
   onOpenConcierge,
+  onLogout,
   bookingCount,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const handleLink = (view: ActiveView, sectionId?: string) => {
+  const handleLink = (route: ActiveRoute, sectionId?: string) => {
     setMobileOpen(false);
-    onNavigate(view, sectionId);
+    onNavigate(route, sectionId);
   };
+
+  const isProvider = user?.role === 'provider';
+  const isCustomer = user?.role === 'customer';
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200">
@@ -30,67 +38,128 @@ export function Navbar({
         {/* Zone 1: Single-line Wordmark */}
         <button
           type="button"
-          onClick={() => handleLink('marketplace')}
+          onClick={() => handleLink(isProvider ? '/provider' : '/')}
           className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 rounded"
         >
           Homewell
         </button>
 
-        {/* Zone 2: 4 single-line nav links */}
+        {/* Zone 2: Role-specific single-line nav links */}
         <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
-          <button
-            type="button"
-            onClick={() => handleLink('marketplace', 'services-section')}
-            className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-              activeView === 'marketplace'
-                ? 'border-teal-700 text-slate-900'
-                : 'border-transparent hover:text-slate-900'
-            }`}
-          >
-            Explore Services
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink('marketplace', 'providers-section')}
-            className="py-1 whitespace-nowrap shrink-0 border-b-2 border-transparent hover:text-slate-900 transition-colors cursor-pointer"
-          >
-            Verified Pros
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink('bookings')}
-            className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-              activeView === 'bookings'
-                ? 'border-teal-700 text-slate-900'
-                : 'border-transparent hover:text-slate-900'
-            }`}
-          >
-            My Bookings ({bookingCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink('provider-hub')}
-            className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-              activeView === 'provider-hub'
-                ? 'border-teal-700 text-slate-900'
-                : 'border-transparent hover:text-slate-900'
-            }`}
-          >
-            Provider Hub
-          </button>
+          {!isProvider && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleLink('/', 'services-section')}
+                className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  currentRoute === '/'
+                    ? 'border-teal-700 text-slate-900'
+                    : 'border-transparent hover:text-slate-900'
+                }`}
+              >
+                Explore Services
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLink('/', 'providers-section')}
+                className="py-1 whitespace-nowrap shrink-0 border-b-2 border-transparent hover:text-slate-900 transition-colors cursor-pointer"
+              >
+                Verified Pros
+              </button>
+            </>
+          )}
+
+          {isCustomer && (
+            <button
+              type="button"
+              onClick={() => handleLink('/bookings')}
+              className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                currentRoute === '/bookings'
+                  ? 'border-teal-700 text-slate-900'
+                  : 'border-transparent hover:text-slate-900'
+              }`}
+            >
+              My Bookings ({bookingCount})
+            </button>
+          )}
+
+          {isProvider && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleLink('/provider', 'provider-queue-section')}
+                className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  currentRoute === '/provider'
+                    ? 'border-teal-700 text-slate-900'
+                    : 'border-transparent hover:text-slate-900'
+                }`}
+              >
+                Provider Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLink('/provider', 'provider-listing-section')}
+                className="py-1 whitespace-nowrap shrink-0 border-b-2 border-transparent hover:text-slate-900 transition-colors cursor-pointer"
+              >
+                My Listing &amp; Availability
+              </button>
+            </>
+          )}
+
+          {!user && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleLink('/login')}
+                className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  currentRoute === '/login'
+                    ? 'border-teal-700 text-slate-900'
+                    : 'border-transparent hover:text-slate-900'
+                }`}
+              >
+                Login
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLink('/register')}
+                className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  currentRoute === '/register'
+                    ? 'border-teal-700 text-slate-900'
+                    : 'border-transparent hover:text-slate-900'
+                }`}
+              >
+                Register
+              </button>
+            </>
+          )}
         </nav>
 
-        {/* Zone 3: Single Primary Action */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() => onOpenConcierge('chat')}
-            className="hidden sm:inline-flex"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Describe Issue with AI</span>
-          </Button>
+        {/* Zone 3: Primary Action / Auth State */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {!isProvider && (
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => onOpenConcierge('chat')}
+              className="hidden sm:inline-flex"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Describe Issue with AI</span>
+            </Button>
+          )}
+
+          {user && (
+            <div className="hidden md:flex items-center gap-2.5">
+              <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                {user.name} · {isProvider ? 'Provider' : 'Customer'}
+              </span>
+              <Button variant="secondary" size="sm" onClick={onLogout}>
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </Button>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
@@ -105,48 +174,81 @@ export function Navbar({
       {/* Mobile Nav Drawer */}
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1">
-          <button
-            type="button"
-            onClick={() => handleLink('marketplace', 'services-section')}
-            className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
-          >
-            Explore Services
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink('marketplace', 'providers-section')}
-            className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
-          >
-            Verified Pros
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink('bookings')}
-            className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
-          >
-            My Bookings ({bookingCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink('provider-hub')}
-            className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
-          >
-            Provider Hub
-          </button>
-          <div className="pt-2">
-            <Button
-              variant="primary"
-              size="md"
-              className="w-full"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenConcierge('chat');
-              }}
+          {!isProvider && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleLink('/', 'services-section')}
+                className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
+              >
+                Explore Services
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLink('/', 'providers-section')}
+                className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
+              >
+                Verified Pros
+              </button>
+            </>
+          )}
+
+          {isCustomer && (
+            <button
+              type="button"
+              onClick={() => handleLink('/bookings')}
+              className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>Describe Issue with AI</span>
-            </Button>
-          </div>
+              My Bookings ({bookingCount})
+            </button>
+          )}
+
+          {isProvider && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleLink('/provider', 'provider-queue-section')}
+                className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
+              >
+                Provider Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLink('/provider', 'provider-listing-section')}
+                className="block w-full text-left px-3 py-2.5 text-sm font-medium text-slate-800 rounded-lg hover:bg-slate-50"
+              >
+                My Listing &amp; Availability
+              </button>
+            </>
+          )}
+
+          {!user ? (
+            <div className="pt-2 grid grid-cols-2 gap-2">
+              <Button variant="secondary" size="md" onClick={() => handleLink('/login')}>
+                Login
+              </Button>
+              <Button variant="primary" size="md" onClick={() => handleLink('/register')}>
+                Register
+              </Button>
+            </div>
+          ) : (
+            <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100 mt-2">
+              <span className="text-xs text-slate-600">
+                {user.name} ({user.role})
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onLogout();
+                }}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </header>
