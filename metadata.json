@@ -1,0 +1,6 @@
+{
+  "name": "Homewell — Local Services Marketplace",
+  "description": "AI-powered local home services booking platform with visual issue diagnosis, smart provider matching, review trust intelligence, and dynamic fair price estimation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
